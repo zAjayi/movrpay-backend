@@ -9,10 +9,10 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     
-    KORA_SECRET_KEY: str
-    KORA_PUBLIC_KEY: str
-    KORA_WEBHOOK_SECRET: str
-    KORA_BASE_URL: str = "https://api.korapay.com"
+    PAYSTACK_SECRET_KEY: str
+    PAYSTACK_PUBLIC_KEY: str
+    PAYSTACK_WEBHOOK_SECRET: str
+    PAYSTACK_BASE_URL: str = "https://api.paystack.co"
 
     model_config = SettingsConfigDict(env_file=".env")
 
