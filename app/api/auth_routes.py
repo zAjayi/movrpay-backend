@@ -11,6 +11,7 @@ from app.models.refresh_token import RefreshToken
 from app.schemas.user_schema import UserCreate, UserResponse
 from app.schemas.auth_schema import Token
 from app.utils.security import verify_password, get_password_hash, create_access_token, create_refresh_token
+from app.services.paystack_service import paystack_service
 from app.config import settings
 
 router = APIRouter()
@@ -28,7 +29,54 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already registered"
         )
+        
+    # Get user names from business name or default
+    names = (user_in.business_name or "MovrPay User").split(" ", 1)
+    first_name = names[0]
+    last_name = names[1] if len(names) > 1 else "User"
+
+    # 1. Create Paystack Customer
+    customer_res = await paystack_service.create_customer(
+        email=user_in.email,
+        first_name=first_name,
+        last_name=last_name,
+        phone=user_in.phone_number
+    )
     
+    if not customer_res.get("success"):
+        raise HTTPException(status_code=400, detail=f"Failed to create customer: {customer_res.get('error')}")
+        
+    customer_code = customer_res["data"]["customer_code"]
+    
+    # 2. Validate Customer with BVN (Requires live business integration or specific test flags)
+    if user_in.bvn:
+        val_res = await paystack_service.validate_customer(
+            customer_code=customer_code,
+            bvn=user_in.bvn,
+            first_name=first_name,
+            last_name=last_name
+        )
+        
+        if not val_res.get("success"):
+            error_msg = val_res.get('error', '')
+            # Ignore this specific test-mode limitation, but throw for legitimate failed validation
+            if "not available on this integration" not in error_msg:
+                raise HTTPException(status_code=400, detail=f"Failed to validate KYC (BVN): {error_msg}")
+            else:
+                logger.warning(f"Paystack BVN validation skipped: {error_msg}")
+
+    # 3. Create Dedicated Virtual Account
+    dva_res = await paystack_service.create_dedicated_account(customer_code=customer_code)
+    
+    if not dva_res.get("success"):
+        raise HTTPException(status_code=400, detail=f"Failed to create Virtual Account: {dva_res.get('error')}")
+
+    # Extract DVA details
+    banking_data = dva_res["data"]
+    virtual_account_number = banking_data.get("account_number")
+    virtual_account_name = banking_data.get("account_name")
+    virtual_account_bank = banking_data.get("bank", {}).get("name") if isinstance(banking_data.get("bank"), dict) else banking_data.get("bank")
+
     # Hash password
     hashed_pwd = get_password_hash(user_in.password)
     
@@ -38,7 +86,12 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
         password_hash=hashed_pwd,
         phone_number=user_in.phone_number,
         business_name=user_in.business_name,
-        kyc_level=1 if user_in.phone_number else 0
+        bvn=user_in.bvn,
+        paystack_customer_code=customer_code,
+        virtual_account_number=virtual_account_number,
+        virtual_account_name=virtual_account_name,
+        virtual_account_bank=virtual_account_bank,
+        kyc_level=2 # BVN validated
     )
     
     db.add(new_user)

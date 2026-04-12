@@ -56,6 +56,69 @@ class PaystackService:
                 logger.error(f"Paystack API error verifying transaction: {str(e)}")
                 return {"status": False, "message": str(e)}
 
+    async def create_customer(self, email: str, first_name: str, last_name: str, phone: str = None):
+        url = f"{self.base_url}/customer"
+        payload = {
+            "email": email,
+            "first_name": first_name,
+            "last_name": last_name,
+            "phone": phone
+        }
+        
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.post(url, json=payload, headers=self.headers)
+                response.raise_for_status()
+                response_data = response.json()
+                if response_data.get("status"):
+                    return {"success": True, "data": response_data.get("data")}
+                return {"success": False, "error": response_data.get("message")}
+            except httpx.HTTPError as e:
+                logger.error(f"Paystack API error creating customer: {str(e)}")
+                return {"success": False, "error": str(e)}
+
+    async def validate_customer(self, customer_code: str, bvn: str, first_name: str, last_name: str):
+        url = f"{self.base_url}/customer/{customer_code}/identification"
+        payload = {
+            "country": "NG",
+            "type": "bvn",
+            "value": bvn,
+            "bvn": bvn,
+            "account_number": "",
+            "bank_code": "",
+            "first_name": first_name,
+            "last_name": last_name
+        }
+        
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.post(url, json=payload, headers=self.headers)
+                response_data = response.json()
+                if response_data.get("status"):
+                    return {"success": True, "data": response_data.get("data")}
+                return {"success": False, "error": response_data.get("message")}
+            except httpx.HTTPError as e:
+                logger.error(f"Paystack API error validating customer: {str(e)}")
+                return {"success": False, "error": str(e)}
+
+    async def create_dedicated_account(self, customer_code: str):
+        url = f"{self.base_url}/dedicated_account"
+        payload = {
+            "customer": customer_code,
+            "preferred_bank": "wema-bank"
+        }
+        
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.post(url, json=payload, headers=self.headers)
+                response_data = response.json()
+                if response_data.get("status"):
+                    return {"success": True, "data": response_data.get("data")}
+                return {"success": False, "error": response_data.get("message")}
+            except httpx.HTTPError as e:
+                logger.error(f"Paystack API error creating dedicated account: {str(e)}")
+                return {"success": False, "error": str(e)}
+
     async def create_transfer_recipient(self, name: str, account_number: str, bank_code: str, currency: str = "NGN"):
         url = f"{self.base_url}/transferrecipient"
         
